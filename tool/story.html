@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Pulse Story Renderer</title>
+<style>
+  html,body{margin:0;padding:0;background:#F7F3EC}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<canvas id="cv" width="1080" height="1920"></canvas>
+<script>
+// Zeichnet die Story im Stil der Story-Vorlage (ein Tag).
+// Erwartet window.STORY = { date: "YYYY-MM-DD", rows: [{time, kurs, frei}], logo: "logo.png" | null }
+const INK = "#574C3F", PAPER = "#F7F3EC", SAND = "#EAD7BE",
+      SOFT = "#8A7C6B", LINE = "#D9CEC1", LINE_SOFT = "#E7DED2";
+const TAGE = ["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
+const MON = ["Januar","Februar","März","April","Mai","Juni","Juli",
+             "August","September","Oktober","November","Dezember"];
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function tracked(text, x, y, font, spacing) {
+  ctx.font = font;
+  const chars = [...text];
+  const total = chars.reduce((s, c) => s + ctx.measureText(c).width + spacing, 0) - spacing;
+  let cx = x - total / 2;
+  for (const c of chars) { ctx.fillText(c, cx, y); cx += ctx.measureText(c).width + spacing; }
+  return total;
+}
+function freiText(frei) {
+  const n = parseInt(frei, 10);
+  if (isNaN(n)) return { txt: String(frei || ""), voll: false };
+  if (n <= 0) return { txt: "ausgebucht", voll: true };
+  return { txt: n === 1 ? "1 Platz frei" : n + " Plätze frei", voll: false };
+}
+
+function draw(logo) {
+  const S = window.STORY;
+  const W = 1080, H = 1920;
+  ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = "alphabetic";
+
+  const d = new Date(S.date + "T12:00:00");
+  const band = (TAGE[d.getDay()] + ", " + d.getDate() + ". " + MON[d.getMonth()]).toUpperCase();
+  const rows = S.rows;
+
+  const FOOT_Y = 1470, MIN_TOP = 70, spaceBottom = FOOT_Y - 70;
+  const LOGO_W = 330;
+  const LOGO_H = logo ? LOGO_W * (logo.naturalHeight / logo.naturalWidth) : 54;
+  const LOGO_GAP = 130, GAP = 130;
+
+  const dSize = 44, dTrack = dSize * 0.17;
+  const bandH = Math.round(dSize * 2.5);
+  ctx.font = '400 ' + dSize + 'px "Poppins", sans-serif';
+  const bandTextW = [...band].reduce((a, c) => a + ctx.measureText(c).width + dTrack, 0) - dTrack;
+
+  const sc = rows.length <= 4 ? 1.12 : 1;
+  const step = Math.round(rows.length ? Math.max(94, Math.min(198, 172 * sc)) : 0);
+  const fixH = LOGO_H + LOGO_GAP + bandH + (rows.length ? GAP : 0);
+  const groupH = fixH + step * rows.length;
+  const groupTop = Math.max(MIN_TOP, MIN_TOP + (spaceBottom - MIN_TOP - groupH) / 2);
+
+  if (logo) {
+    ctx.drawImage(logo, (W - LOGO_W) / 2, groupTop, LOGO_W, LOGO_H);
+  } else {
+    ctx.fillStyle = INK; ctx.textAlign = "left";
+    tracked("PULSE PILATES ATELIER", W / 2, groupTop + LOGO_H * 0.75, '300 34px "Poppins", sans-serif', 8);
+  }
+
+  const pillFont = '400 ' + Math.round(26 * sc) + 'px "Poppins", sans-serif';
+  const timeFont = '400 ' + Math.round(44 * sc) + 'px "Poppins", sans-serif';
+  const kursFont = '300 ' + Math.round(28 * sc) + 'px "Poppins", sans-serif';
+  ctx.font = pillFont;
+  const PILL_W = Math.max(
+    ...rows.map(r => ctx.measureText(freiText(r.frei).txt).width),
+    ctx.measureText("ausgebucht").width,
+    ctx.measureText("10 Plätze frei").width) + 52 * sc;
+  ctx.font = timeFont;
+  const timeColW = Math.max(0, ...rows.map(r => ctx.measureText(r.time).width));
+  ctx.font = kursFont;
+  const kursColW = Math.max(0, ...rows.map(r => ctx.measureText(r.kurs).width));
+  const colGap = 46 * sc;
+  const rowW = timeColW + colGap + kursColW + colGap + PILL_W;
+  const rowX = (W - rowW) / 2;
+
+  let y = groupTop + LOGO_H + LOGO_GAP;
+  const bandW = Math.min(bandTextW + bandH * 1.15, W - 110);
+  ctx.fillStyle = SAND;
+  roundRect((W - bandW) / 2, y, bandW, bandH, bandH / 2); ctx.fill();
+  ctx.font = '400 ' + dSize + 'px "Poppins", sans-serif';
+  const capH = ctx.measureText(band).actualBoundingBoxAscent || dSize * 0.7;
+  let cx0 = (W - bandTextW) / 2;
+  ctx.fillStyle = INK; ctx.textAlign = "left";
+  for (const ch of band) { ctx.fillText(ch, cx0, Math.round(y + bandH / 2 + capH / 2)); cx0 += ctx.measureText(ch).width + dTrack; }
+  y += bandH;
+  if (rows.length) y += GAP;
+
+  rows.forEach((r, i) => {
+    const cy = y + step * i + step * 0.5;
+    ctx.textAlign = "left";
+    ctx.font = timeFont;
+    const tCap = ctx.measureText("0123456789").actualBoundingBoxAscent || 36 * sc;
+    ctx.fillStyle = INK;
+    ctx.fillText(r.time, rowX, Math.round(cy + tCap / 2));
+    ctx.font = kursFont;
+    const kCap = ctx.measureText("BPIH").actualBoundingBoxAscent || 20 * sc;
+    ctx.fillStyle = SOFT;
+    ctx.fillText(r.kurs, rowX + timeColW + colGap, Math.round(cy + kCap / 2));
+    const { txt, voll } = freiText(r.frei);
+    ctx.font = pillFont;
+    const pCap = ctx.measureText("0Pa").actualBoundingBoxAscent || 18 * sc;
+    const pw = PILL_W, ph = Math.round(58 * sc);
+    const px = rowX + rowW - pw, py = cy - ph / 2;
+    if (voll) {
+      ctx.strokeStyle = LINE; ctx.lineWidth = 2;
+      roundRect(px, py, pw, ph, ph / 2); ctx.stroke(); ctx.fillStyle = SOFT;
+    } else {
+      ctx.fillStyle = INK; roundRect(px, py, pw, ph, ph / 2); ctx.fill(); ctx.fillStyle = PAPER;
+    }
+    ctx.textAlign = "center";
+    ctx.fillText(txt, px + pw / 2, Math.round(cy + pCap / 2));
+    if (i < rows.length - 1) {
+      const sy = cy + step * 0.5;
+      ctx.strokeStyle = LINE_SOFT; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(rowX, sy); ctx.lineTo(rowX + rowW, sy); ctx.stroke();
+    }
+  });
+
+  ctx.textAlign = "left"; ctx.fillStyle = INK;
+  tracked("JETZT BUCHEN", W / 2, FOOT_Y, '400 28px "Poppins", sans-serif', 7);
+  ctx.fillStyle = SOFT;
+  tracked("pulsepilatesatelier.com · App «Pulse Pilates Atelier»", W / 2, FOOT_Y + 56, '300 26px "Poppins", sans-serif', 1);
+  window.DONE = true;
+}
+
+async function start() {
+  if (document.fonts) {
+    await Promise.all(['300 20px "Poppins"', '400 20px "Poppins"'].map(f => document.fonts.load(f).catch(() => {})));
+  }
+  const src = window.STORY.logo;
+  if (!src) { draw(null); return; }
+  const img = new Image();
+  img.onload = () => draw(img);
+  img.onerror = () => draw(null);
+  img.src = src;
+}
+</script>
+</body>
+</html>
