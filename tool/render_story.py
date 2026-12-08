@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Erstellt das Story-Bild mit den freien Plätzen von Pulse Pilates Atelier.
 
-Aufruf: python3 tool/render_story.py [YYYY-MM-DD]
-Ohne Datum: morgen (Europe/Zurich).
-Schreibt stories/<datum>.jpg und gibt eine JSON-Zusammenfassung aus.
+Aufruf: python3 tool/render_story.py [YYYY-MM-DD [YYYY-MM-DD]]
+Ohne Datum: morgen und übermorgen (Europe/Zurich).
+Zeigt beide Tage (Tage ohne Kurse werden weggelassen).
+Schreibt stories/<tag1>_<tag2>.jpg und gibt eine JSON-Zusammenfassung aus.
 """
 import json
 import sys
@@ -39,13 +40,15 @@ def kurse(datum: str):
     return rows
 
 
-def render(datum: str, rows, out: Path):
+def render(days, out: Path):
     from playwright.sync_api import sync_playwright
     logo = ROOT / "tool" / "logo.png"
     story = {
-        "date": datum,
-        "rows": [{"time": r["time"], "kurs": r["kurs"], "frei": str(r["frei"])} for r in rows],
-        "logo": "logo.png" if logo.exists() else None,
+        "days": [{"date": d, "rows": [{"time": r["time"], "kurs": r["kurs"], "frei": str(r["frei"])} for r in rows]}
+                 for d, rows in days if rows],
+        # als data-URL, sonst ist das Canvas (file://) "tainted" und nicht exportierbar
+        "logo": ("data:image/png;base64," + __import__("base64").b64encode(logo.read_bytes()).decode())
+                if logo.exists() else None,
     }
     with sync_playwright() as p:
         try:
@@ -56,24 +59,26 @@ def render(datum: str, rows, out: Path):
         page.goto((ROOT / "tool" / "story.html").as_uri())
         page.evaluate("s => { window.STORY = s; start(); }", story)
         page.wait_for_function("window.DONE === true", timeout=15000)
+        layout = page.evaluate("window.LAYOUT")
         data_url = page.evaluate("document.getElementById('cv').toDataURL('image/jpeg', 0.92)")
         browser.close()
     import base64
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
+    return layout
 
 
 def main():
-    datum = sys.argv[1] if len(sys.argv) > 1 else (datetime.now(TZ) + timedelta(days=1)).strftime("%Y-%m-%d")
-    rows = kurse(datum)
-    out = ROOT / "stories" / f"{datum}.jpg"
-    if rows:
-        render(datum, rows, out)
+    now = datetime.now(TZ)
+    dates = sys.argv[1:3] or [(now + timedelta(days=n)).strftime("%Y-%m-%d") for n in (1, 2)]
+    days = [(d, kurse(d)) for d in dates]
+    out = ROOT / "stories" / ("_".join(dates) + ".jpg")
+    layout = render(days, out) if any(r for _, r in days) else None
     print(json.dumps({
-        "datum": datum,
-        "kurse": rows,
-        "bild": str(out) if rows else None,
-        "url": f"https://raw.githubusercontent.com/PulsePilatesAtelier/pulse-stories/main/stories/{datum}.jpg" if rows else None,
+        "tage": [{"datum": d, "kurse": r} for d, r in days],
+        "bild": str(out) if layout else None,
+        "layout": layout,
+        "url": f"https://raw.githubusercontent.com/PulsePilatesAtelier/pulse-stories/main/stories/{out.name}" if layout else None,
     }, ensure_ascii=False, indent=1))
 
 
