@@ -58,6 +58,17 @@ function fit(text, maxW) {
   return text.trimEnd() + "…";
 }
 
+function wrap2(text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return [text];
+  const w = text.split(/\s+/);
+  let best = null;
+  for (let i = w.length - 1; i >= 1; i--) {
+    const a = w.slice(0, i).join(" ");
+    if (ctx.measureText(a).width <= maxW) { best = [a, w.slice(i).join(" ")]; break; }
+  }
+  return best || [fit(text, maxW)];
+}
+
 function draw(logo) {
   const S = window.STORY, days = S.days.filter(d => d.rows.length);
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, 1920);
@@ -116,7 +127,15 @@ function draw(logo) {
       ctx.textAlign = "center"; ctx.fillText(f.txt, bx + bw / 2, cy + 2);
 
       ctx.textAlign = "left"; ctx.fillStyle = NAME; ctx.font = "300 " + nameSize + "px " + FONT;
-      ctx.fillText(fit(r.kurs, bx - 24 - nx), nx, cy + 2);
+      // lange Kursnamen auf zwei Zeilen umbrechen statt abschneiden
+      const maxW = bx - 24 - nx;
+      const lines = wrap2(r.kurs, maxW);
+      if (lines.length === 1) ctx.fillText(lines[0], nx, cy + 2);
+      else {
+        const lh = Math.round(nameSize * 1.2);
+        ctx.fillText(lines[0], nx, cy + 2 - lh / 2);
+        ctx.fillText(fit(lines[1], maxW), nx, cy + 2 + lh / 2);
+      }
 
       if (i < day.rows.length - 1) {
         ctx.fillStyle = LINE; ctx.fillRect(L, y + step - 1, R - L, 2);
