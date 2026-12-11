@@ -27,6 +27,9 @@ def kurse(datum: str):
         start = datetime.fromisoformat(o["date_start"]).astimezone(TZ)
         if start.strftime("%Y-%m-%d") != datum:
             continue
+        # stornierte Lektionen (z. B. unter 3 Buchungen abgesagt) liefert bsport mit available=false
+        if o.get("available") is False:
+            continue
         kap = o.get("effectif") or 0
         gebucht = o.get("validated_booking_count") or 0
         frei = 0 if o.get("full") else max(kap - gebucht, 0)
