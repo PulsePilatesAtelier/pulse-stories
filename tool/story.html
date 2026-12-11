@@ -69,6 +69,33 @@ function wrap2(text, maxW) {
   return best || [fit(text, maxW)];
 }
 
+// Greedy-Umbruch in Zeilen; null, wenn ein Wort allein zu breit ist
+function wrapLines(text, maxW) {
+  const lines = []; let cur = "";
+  for (const w of text.split(/\s+/)) {
+    const t = cur ? cur + " " + w : w;
+    if (ctx.measureText(t).width <= maxW) cur = t;
+    else { if (!cur) return null; lines.push(cur); cur = w; if (ctx.measureText(w).width > maxW) return null; }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+// Kursname vollständig zeigen: erst 1–2 Zeilen mit leicht kleinerer Schrift, sonst 3 Zeilen
+function nameLayout(text, maxW, size, rowH) {
+  const minSize = Math.round(size * 0.74);
+  for (let maxLines = 2; maxLines <= 3; maxLines++) {
+    for (let s = size; s >= minSize; s--) {
+      if (maxLines * Math.round(s * 1.2) > rowH - 8) continue;
+      ctx.font = "300 " + s + "px " + FONT;
+      const l = wrapLines(text, maxW);
+      if (l && l.length <= maxLines) return { size: s, lines: l };
+    }
+  }
+  ctx.font = "300 " + minSize + "px " + FONT;
+  const l = wrap2(text, maxW);
+  return { size: minSize, lines: l.length > 1 ? [l[0], fit(l[1], maxW)] : l };
+}
+
 function draw(logo) {
   const S = window.STORY, days = S.days.filter(d => d.rows.length);
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, 1920);
@@ -129,13 +156,10 @@ function draw(logo) {
       ctx.textAlign = "left"; ctx.fillStyle = NAME; ctx.font = "300 " + nameSize + "px " + FONT;
       // lange Kursnamen auf zwei Zeilen umbrechen statt abschneiden
       const maxW = bx - 24 - nx;
-      const lines = wrap2(r.kurs, maxW);
-      if (lines.length === 1) ctx.fillText(lines[0], nx, cy + 2);
-      else {
-        const lh = Math.round(nameSize * 1.2);
-        ctx.fillText(lines[0], nx, cy + 2 - lh / 2);
-        ctx.fillText(fit(lines[1], maxW), nx, cy + 2 + lh / 2);
-      }
+      const nl = nameLayout(r.kurs, maxW, nameSize, step);
+      ctx.font = "300 " + nl.size + "px " + FONT;
+      const lh = Math.round(nl.size * 1.2);
+      nl.lines.forEach((ln, k) => ctx.fillText(ln, nx, cy + 2 + (k - (nl.lines.length - 1) / 2) * lh));
 
       if (i < day.rows.length - 1) {
         ctx.fillStyle = LINE; ctx.fillRect(L, y + step - 1, R - L, 2);
